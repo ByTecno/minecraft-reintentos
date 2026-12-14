@@ -64,6 +64,9 @@ def main():
             time.sleep(10)
         return 0
 
+    if "--solo-comprobar" in sys.argv:
+        return 1   # el PC solo mira si ya existe la máquina; los intentos los hace GitHub
+
     for ocpus, mem, heap in SIZES:
         try:
             compute.launch_instance(oci.core.models.LaunchInstanceDetails(
