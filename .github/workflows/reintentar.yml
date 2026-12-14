@@ -9,6 +9,11 @@ concurrency:
   group: crear-servidor
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  issues: write    # para avisarte con un aviso (issue) cuando la máquina exista
+  actions: write   # para apagar este workflow cuando ya no haga falta
+
 jobs:
   intentar:
     runs-on: ubuntu-latest
@@ -27,3 +32,12 @@ jobs:
           OCI_KEY: ${{ secrets.OCI_KEY }}
           SSH_PUB_FILE: minecraft_oracle.pub
         run: python crear-servidor.py || true
+      - name: Avisar y parar si la máquina ya existe
+        if: hashFiles('ip-servidor.txt') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          IP=$(cat ip-servidor.txt)
+          gh issue create --title "¡Servidor de Minecraft creado! IP: $IP" \
+            --body "Oracle ha dado la máquina. En unos 10 minutos Minecraft 26.4 estará instalado. Dirección para entrar: \`$IP\`. Los reintentos se han apagado solos."
+          gh workflow disable reintentar.yml
