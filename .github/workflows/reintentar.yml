@@ -1,9 +1,11 @@
 name: Crear servidor de Minecraft en Oracle
 
+# Cada ejecución reintenta durante ~5 h 30 min (un intento cada 90 s) y al acabar
+# se relanza a sí misma. El "schedule" es solo un respaldo por si la cadena se corta.
 on:
   schedule:
-    - cron: "*/5 * * * *"   # cada 5 minutos (GitHub a veces lo retrasa un poco)
-  workflow_dispatch:         # botón "Run workflow" para lanzarlo a mano
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
 
 concurrency:
   group: crear-servidor
@@ -12,26 +14,35 @@ concurrency:
 permissions:
   contents: read
   issues: write    # para avisarte con un aviso (issue) cuando la máquina exista
-  actions: write   # para apagar este workflow cuando ya no haga falta
+  actions: write   # para relanzarse y para apagarse cuando ya no haga falta
 
 jobs:
   intentar:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install --quiet oci
-      - name: Intentar crear la máquina
+      - name: Reintentar crear la máquina (bucle de ~5 h 30 min)
         env:
           OCI_USER: ${{ secrets.OCI_USER }}
           OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
           OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
           OCI_KEY: ${{ secrets.OCI_KEY }}
           SSH_PUB_FILE: minecraft_oracle.pub
-        run: python crear-servidor.py || true
+        run: |
+          FIN=$(( $(date +%s) + 330*60 ))
+          N=0
+          while [ "$(date +%s)" -lt "$FIN" ]; do
+            N=$((N+1)); echo "--- Intento $N ($(date -u +%H:%M) UTC)"
+            python crear-servidor.py || true
+            [ -f ip-servidor.txt ] && break
+            sleep 90
+          done
+          echo "Intentos en esta ejecución: $N"
       - name: Avisar y parar si la máquina ya existe
         if: hashFiles('ip-servidor.txt') != ''
         env:
@@ -41,3 +52,8 @@ jobs:
           gh issue create --title "¡Servidor de Minecraft creado! IP: $IP" \
             --body "Oracle ha dado la máquina. En unos 10 minutos Minecraft 26.4 estará instalado. Dirección para entrar: \`$IP\`. Los reintentos se han apagado solos."
           gh workflow disable reintentar.yml
+      - name: Relanzar para seguir intentando
+        if: hashFiles('ip-servidor.txt') == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run reintentar.yml --ref main
